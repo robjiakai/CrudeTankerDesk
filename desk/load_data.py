@@ -30,7 +30,7 @@ COLUMNS = {   # table: (columns that identify a row, other text columns, number 
     "ship_classes": (["class"], [], ["loaded_usd_per_day", "empty_usd_per_day", "idle_usd_per_day"]),
     "passages": (["class", "passage"], ["loaded", "empty"], []),
     "prices": (["date", "port"], ["kind"], ["price_usd_per_bbl"]),
-    "futures": (["date"], ["kind"], ["price_usd_per_bbl"]),   # for hedged profit only, never for planning
+    "futures": (["date"], ["kind"], ["price_usd_per_bbl"]),   # the oil price: for hedged profit, and past days for a forecast
 }
 
 

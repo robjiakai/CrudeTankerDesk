@@ -84,7 +84,7 @@ def run_backtest(tables, strategy="optimizer", forecast=hold_flat, start=None, e
             if strategy == "hindsight":
                 moves, t = planned_moves(sol, day), day   # the plan was made once, so look up today
             else:
-                expected = forecast(prices_before(prices, today), window)
+                expected = forecast(prices_before(prices, today), window, prices_before(tables["futures"], today))
                 data = build_data(tables, expected, window=window, late_charge=late_charge)
                 data["E0"], data["L0"] = starting_points(ships, today, window)
                 moves, t = greedy_moves(data) if strategy == "greedy" else optimizer_moves(data, today), 0
