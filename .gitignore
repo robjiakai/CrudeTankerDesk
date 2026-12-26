@@ -12,8 +12,9 @@ hooks/
 .pgpass
 *.pem
 
-# Data, including anything from WRDS
-/data/
+# Data, including anything from WRDS. Only the made-up set is shared.
+/data/*
+!/data/dummy/
 
 # Mac, PyCharm and Python clutter
 .DS_Store
@@ -21,3 +22,7 @@ hooks/
 __pycache__/
 .pytest_cache/
 .ipynb_checkpoints/
+
+# Results from real prices. Results from the made-up set can be shared.
+/results/*
+!/results/dummy/
