@@ -12,12 +12,14 @@ USAGE
     sol = solve(data)
 
     Day 0 of the plan is the start day. Its own price is not known yet.
+
+    train = training_tables("data/dummy_5y")                # prices from before the split date only
 """
 from pathlib import Path
 
 import pandas as pd
 
-from desk.config import DATA, FLEET, LATE_CHARGE, PORTS, WINDOW
+from desk.config import DATA, FLEET, LATE_CHARGE, PORTS, TEST_START, WINDOW
 from desk.trips import allowed_trips
 
 ROOT = Path(__file__).resolve().parent.parent   # the project folder
@@ -106,6 +108,14 @@ def prices_before(prices, start_day):
         raise ValueError(f"No price for the day before {start_day:%Y-%m-%d}. "
                          f"The table runs from {first:%Y-%m-%d} to {last:%Y-%m-%d}")
     return prices[prices["date"] < start_day]
+
+
+def training_tables(folder=DATA):
+    """The tables with prices and futures cut off before the split date. Fit a forecast on these only."""
+    if folder not in TEST_START:
+        raise ValueError(f"config.py: TEST_START has no split date for {folder}")
+    tables = load_tables(folder)
+    return {**tables, **{name: prices_before(tables[name], TEST_START[folder]) for name in ["prices", "futures"]}}
 
 
 # ---------------- Build the data dict ----------------

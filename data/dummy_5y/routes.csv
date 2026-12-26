@@ -1,0 +1,5 @@
+from_port,to_port,route,via,nautical_miles,sea_days,port_days,toll_usd
+Galveston,Rotterdam,Atlantic,none,5000,16,4,0
+Rotterdam,Galveston,Atlantic,none,5000,16,4,0
+Galveston,Ningbo,Cape,none,15500,50,4,0
+Ningbo,Galveston,Cape,none,15500,50,4,0

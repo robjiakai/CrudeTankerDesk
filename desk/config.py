@@ -2,6 +2,10 @@
 
 DATA = "data/dummy"  # later "data/real": same file names, same columns
 
+# The first test day of each data folder that is split. Days before it are for fitting
+# the forecast, and strategies are scored from it on. A folder not listed has no split.
+TEST_START = {"data/dummy_5y": "2024-01-01"}   # 3 years to train, 2 to test
+
 PORTS = ["Galveston", "Rotterdam", "Ningbo"]
 
 # "class" points to a row in ship_classes.csv and passages.csv.

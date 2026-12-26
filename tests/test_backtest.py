@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from desk.backtest import STRATEGIES, compare, hindsight_plan, run_backtest
-from desk.config import FLEET
+from desk.config import FLEET, TEST_START
 from desk.load_data import load_tables
 from desk.optimizer import solve
 from desk.trips import allowed_trips
@@ -170,3 +170,23 @@ def test_ties_go_to_the_earlier_sailing(buy_tomorrow, sails_on):
     sol = solve(one_trip(buy_tomorrow))
     assert [key[-1] for key, on in sol["x"].items() if on] == [sails_on]
     assert sum(sol["pieces"].values()) == pytest.approx(sol["objective"])
+
+
+@pytest.mark.parametrize("strategy", STRATEGIES)
+def test_the_test_period_starts_fresh(strategy):
+    """Training prices may feed the forecast, but no trade, cash or cargo comes from before the split."""
+    folder = "data/dummy_5y"
+    split = pd.Timestamp(TEST_START[folder])
+    tables = load_tables(folder)
+    results = run_backtest(tables, strategy, start=split, end=split + pd.Timedelta(days=89), window=SHORT)
+    day_one = results["ships"][results["ships"]["date"] == split]
+    assert results["profit"]["date"].min() == results["trades"]["date"].min() == split
+    assert set(day_one["ship"]) == {ship["ship"] for ship in FLEET}
+    first = results["trades"].groupby("ship").first()
+    assert (first["date"] == split).all() and (first["port"] == G).all()
+    assert first["action"].isin(["load and sail", "wait"]).all()
+
+    if strategy != "hindsight":   # the first plan uses the last training day's price
+        load = results["trades"].query("action == 'load and sail'").iloc[0]
+        known = tables["prices"].set_index(["date", "port"])["price_usd_per_bbl"]
+        assert load["planned_price_usd_per_bbl"] == known[load["date"] - pd.Timedelta(days=1), G]

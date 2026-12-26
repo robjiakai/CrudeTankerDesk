@@ -13,12 +13,15 @@ STRATEGIES, all carried out and scored by the same loop
                 desk could do it. It shows the most that was there to be made.
 
 USAGE
-    python -m desk.backtest                  # runs all three and writes results/dummy/
+    python -m desk.backtest                  # runs all three on DATA and writes results/<its name>/
+    python -m desk.backtest data/dummy_5y    # the same for another folder
+                                             # a folder with a split date runs on its test days only
 
     from desk.backtest import compare, run_backtest
     results = run_backtest(load_tables())    # the optimizer: {"trades": ..., "ships": ..., "profit": ...}
     results = run_backtest(load_tables(), "greedy")
     results = compare(load_tables())         # all three, stacked, with a strategy column
+    results = compare(load_tables("data/dummy_5y"), start=TEST_START["data/dummy_5y"])   # test days only
 
 A SHIP'S STATUS, all that carries over between days besides cash
     port             where it is, or where it is heading
@@ -35,11 +38,12 @@ THE HEDGE, a second way to score the same trips
     never changes them. SIMPLIFIED: one futures price for every port, barrel for
     barrel, with no trading or roll costs.
 """
+import sys
 from pathlib import Path
 
 import pandas as pd
 
-from desk.config import DATA, FLEET, LATE_CHARGE, WINDOW
+from desk.config import DATA, FLEET, LATE_CHARGE, TEST_START, WINDOW
 from desk.forecast import hold_flat
 from desk.greedy import greedy_moves
 from desk.load_data import ROOT, build_data, load_tables, prices_before
@@ -56,6 +60,7 @@ def run_backtest(tables, strategy="optimizer", forecast=hold_flat, start=None, e
 
     start and end default to the second and the last day in the price table. The
     first day can't be used, because there is no earlier price to forecast from.
+    Whatever the start, the ships begin empty in port with no cash.
     Hindsight has no use for forecast, window and late_charge.
     """
     if strategy not in STRATEGIES:
@@ -214,8 +219,8 @@ def carry_out(move, ships, data, t, real, futures_now, today):
 
 # ---------------- Files ----------------
 def save(results, folder=None):
-    """Write one CSV per table to results/<name of the data folder>/."""
-    folder = Path(folder) if folder else ROOT / "results" / Path(DATA).name
+    """Write one CSV per table to folder, or to results/<name of DATA>/ if none is given."""
+    folder = ROOT / (folder or f"results/{Path(DATA).name}")
     folder.mkdir(parents=True, exist_ok=True)
     for name, table in results.items():
         table.to_csv(folder / f"{name}.csv", index=False)
@@ -223,11 +228,13 @@ def save(results, folder=None):
 
 
 if __name__ == "__main__":
-    results = compare(load_tables())
-    folder = save(results)
+    data_folder = sys.argv[1].rstrip("/") if len(sys.argv) > 1 else DATA
+    results = compare(load_tables(data_folder), start=TEST_START.get(data_folder))
+    folder = save(results, f"results/{Path(data_folder).name}")
     end = results["profit"].groupby("strategy", sort=False).last()
     cargoes = results["trades"].query("action == 'load and sail'").groupby("strategy").size()
-    print(f"{end['kind'].iloc[0]}, {results['profit']['date'].nunique()} days, {WINDOW}-day window")
+    days = results["profit"]["date"]
+    print(f"{end['kind'].iloc[0]}, {days.min():%Y-%m-%d} to {days.max():%Y-%m-%d}, {WINDOW}-day window")
     print(f"{'':12}{'hedged $M':>12}{'unhedged $M':>14}{'cargoes':>10}")
     for strategy, row in end.iterrows():
         print(f"{strategy:12}{row['hedged_profit_usd'] / 1e6:12.1f}{row['profit_usd'] / 1e6:14.1f}{cargoes[strategy]:10}")

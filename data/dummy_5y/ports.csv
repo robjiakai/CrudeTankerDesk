@@ -1,0 +1,4 @@
+port,role,lat,lon,dues_usd,ships_per_day
+Galveston,load,29.3,-94.7,200000,1
+Rotterdam,deliver,52.0,4.0,400000,1
+Ningbo,deliver,29.9,122.0,300000,1

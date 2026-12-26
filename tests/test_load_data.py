@@ -2,8 +2,9 @@
 import pandas as pd
 import pytest
 
+from desk.config import TEST_START
 from desk.forecast import hold_flat
-from desk.load_data import build_data, load_tables, prices_before
+from desk.load_data import build_data, load_tables, prices_before, training_tables
 from desk.optimizer import solve
 
 FOLDER, START, SHORT = "data/dummy", "2024-07-01", 60   # 60 days fits the small Gurobi licence
@@ -77,3 +78,14 @@ def test_start_day_needs_a_price_the_day_before(tables):
     for day in ["2024-01-01", "2026-01-15"]:
         with pytest.raises(ValueError, match="No price for the day before"):
             prices_before(tables["prices"], day)
+
+
+def test_training_tables_stop_before_the_split():
+    folder = "data/dummy_5y"
+    split, everything, train = pd.Timestamp(TEST_START[folder]), load_tables(folder), training_tables(folder)
+    for name in ["prices", "futures"]:
+        assert train[name]["date"].max() == split - pd.Timedelta(days=1)
+        assert (everything[name]["date"] >= split).any()
+    assert train["prices"]["date"].nunique() == 3 * 365
+    with pytest.raises(ValueError, match="no split date"):
+        training_tables(FOLDER)
