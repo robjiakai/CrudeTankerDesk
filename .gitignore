@@ -1,0 +1,23 @@
+# Claude Code: private instructions, settings and hooks
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+.mcp.json
+hooks/
+
+# Licences, keys and passwords
+*.lic
+.env
+.env.*
+.pgpass
+*.pem
+
+# Data, including anything from WRDS
+/data/
+
+# Mac, PyCharm and Python clutter
+.DS_Store
+.idea/
+__pycache__/
+.pytest_cache/
+.ipynb_checkpoints/
