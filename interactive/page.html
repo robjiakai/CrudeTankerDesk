@@ -16,6 +16,10 @@
   #date { font-size: 18px; font-weight: 600; width: 180px; }
   .strategy { max-width: 100%; overflow-x: auto; }
   .top { display: grid; grid-template-columns: minmax(0, 1fr) 390px; gap: 16px; }
+  .wide { grid-template-columns: minmax(0, 1fr) 490px; } .left { min-width: 0; }
+  .wide th, .wide td { white-space: nowrap; } .wide dd { min-height: 0; }
+  .fleet { margin-top: 16px; } .fleet dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 18px; }
+  .fleet dd { min-height: 4.4em; font-size: 14px; }
   .charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
   .panel { background: #fff; border: 1px solid var(--rule); border-radius: 6px; padding: 14px 16px; min-width: 0; }
   .map { padding: 0; overflow: hidden; align-self: start; }
@@ -28,15 +32,22 @@
   .key { display: inline-block; width: 14px; height: 4px; border-radius: 2px; margin-right: 7px; vertical-align: middle; }
   dl { margin: 8px 0 0; } dt { font-weight: 600; } dd { margin: 0 0 8px; min-height: 2.9em; }
   .note, footer { color: var(--quiet); font-size: 13px; }
-  .note { margin: 0; } footer { margin-top: 16px; }
-  @media (max-width: 1000px) { .top, .charts { grid-template-columns: minmax(0, 1fr); } }
+  .assumptions { margin-top: 16px; } .assumptions ul { margin: 8px 0 0; padding-left: 20px; columns: 2; column-gap: 36px; font-size: 14px; }
+  .assumptions li { margin-bottom: 6px; break-inside: avoid; }
+  .note { margin: 0; font-weight: 400; } footer { margin-top: 16px; }
+  @media (max-width: 1000px) { .top, .charts { grid-template-columns: minmax(0, 1fr); } .fleet dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } .assumptions ul { columns: 1; } }
 </style>
 {% endblock %}
+{% macro ships_today() %}
+      <dl>{% for ship, class in ships %}<div><dt>{{ ship }}{% if class %} <span class="note">{{ class }}</span>{% endif %}</dt><dd id="{{ ship }}"></dd></div>{% endfor %}</dl>
+      <p class="note">Dark hull: loaded. White hull: empty. {% if real %}Small hull: Suezmax. {% endif %}Ships on the same route are drawn side by side.</p>
+{% endmacro %}
 {% block contents %}
 <main>
   <header>
     <h1>Crude tanker desk</h1>
-    <span class="simulated"><strong>Not real trading:</strong> {{ kind }}. Costs and distances are rough assumptions.</span>
+    <span class="simulated"><strong>Not real trading:</strong> {{ kind }}. Costs {{ "are partly assumed" if real else "and distances are rough assumptions" }}.
+      {%- if real %} <strong>Do not publish this page:</strong> it holds prices that may not be republished.{% endif %}</span>
   </header>
 
   <div class="controls">
@@ -48,42 +59,69 @@
     </div>
   </div>
 
-  <div class="top">
-    <section class="panel map">{{ embed(roots.map) }}</section>
+  <div class="top{% if real %} wide{% endif %}">
+    <div class="left">
+      <section class="panel map">{{ embed(roots.map) }}</section>
+      {% if real %}<section class="panel fleet"><h2>Ships today</h2>{{ ships_today() }}</section>{% endif %}
+    </div>
     <section class="panel">
       <h2>Profit so far</h2>
       <table>
-        <tr><th>Strategy</th><th>Hedged</th><th>Unhedged</th><th>Sold</th></tr>
-        {% for name, label, color in scores %}
+        <tr><th>Strategy</th>{% for words in score_names.values() %}<th>{{ words }}</th>{% endfor %}<th>Sold</th></tr>
+        {% for name, label, color in rows %}
         <tr id="{{ name }}-row">
           <td><span class="key" style="background: {{ color }}"></span>{{ label }}</td>
-          <td id="{{ name }}-hedged"></td><td id="{{ name }}-unhedged"></td><td id="{{ name }}-sold"></td>
+          {% for score in score_names %}<td id="{{ name }}-{{ score }}"></td>{% endfor %}<td id="{{ name }}-sold"></td>
         </tr>
         {% endfor %}
       </table>
+      {% if real %}
+      <h2>The three ways to count profit</h2>
+      <dl>
+        <dt>No hedge</dt><dd>The cargoes alone. Most of it is the oil price moving while a cargo is at sea.</dd>
+        <dt>One for one</dt><dd>Sell one barrel of Brent futures for each barrel loaded, and buy it back when the cargo is sold.</dd>
+        <dt>Fitted ratios</dt><dd>The same, but with a different amount of futures for each delivery port, fitted on earlier years.</dd>
+      </dl>
+      <p class="note">The trips are the same under all three. Hedged results are estimates, see below.</p>
+      {% else %}
       <h2>Ships today</h2>
-      <dl>{% for ship in ships %}<dt>{{ ship }}</dt><dd id="{{ ship }}"></dd>{% endfor %}</dl>
-      <p class="note">Dark hull: loaded. White hull: empty. Ships on the same route are drawn side by side.</p>
+      {{ ships_today() }}
+      {% endif %}
     </section>
   </div>
 
   <div class="charts">
     <section class="panel">
-      <div class="heading"><h2>Profit over time</h2>{{ embed(roots.score) }}</div>
+      <div class="heading"><h2>Profit over time</h2>{{ embed(roots.show_hindsight) }}{{ embed(roots.score) }}</div>
       {{ embed(roots.profit) }}
     </section>
     <section class="panel">
       <div class="heading"><h2>Port prices and this strategy's trades</h2>{{ embed(roots.view) }}</div>
       {{ embed(roots.prices) }}
-      <p class="note">▲ bought and loaded &nbsp; ▼ sold. The colour is the port.</p>
+      <p class="note">▲ bought and loaded &nbsp; ▼ sold. The colour is the port. Click a port's name to hide it.</p>
     </section>
   </div>
+
+  {% if real %}
+  <section class="panel assumptions">
+    <h2>What is estimated or assumed</h2>
+    <ul>
+      <li><strong>Galveston's price is estimated:</strong> WTI in Oklahoma plus an assumed $1.00 a barrel to reach the coast.</li>
+      <li><strong>Ras Tanura's price is estimated:</strong> Dubai crude stands in for Arab Light. Its gap over oil is set once a month, so the daily moves are Brent's.</li>
+      <li><strong>Rotterdam uses Brent spot and Ningbo uses Shanghai futures</strong> in dollars. Bonny's missing days are filled in from Brent.</li>
+      <li><strong>Hedged results are estimates.</strong> The free futures series jumps each month when the contract changes, so Brent spot's move is used on those days. Hedging costs an assumed $0.05 a barrel.</li>
+      <li><strong>Suez is open every day</strong>, to the Suezmaxes only. Fuel, tolls and some port charges are assumed, and the cost of owning the ships is left out.</li>
+    </ul>
+  </section>
+  {% endif %}
 
   <footer>
     A replay of saved results, {{ first.strftime("%b %Y") }} to {{ last.strftime("%b %Y") }}. "Sold" counts cargoes.
     Profit includes oil still on board at that day's price. Both optimizers plan 120 days ahead: "flat" assumes prices stay put, "AR(1)" forecasts each port's gap over oil.
-    Perfect hindsight knows every price in advance, so no real desk could match it. Hedged profit assumes one futures price for every port
-    and no hedging costs. Map: Natural Earth. Sea paths: searoute-py, for drawing only.
+    {% if real %}"Kalman" is the same idea with a filter that ignores one-day wobbles, around an average of the past year. Each year's forecasts and hedge ratios are fitted only on earlier days.
+    {% endif %}Perfect hindsight knows every price in advance, so no real desk could match it.
+    {% if real %}It aims for the most profit hedged one for one, so another strategy can pass it without a hedge.{% endif %}
+    {% if not real %}Hedged profit assumes one futures price for every port and no hedging costs.{% endif %} Map: Natural Earth. Sea paths: searoute-py, for drawing only.
   </footer>
 </main>
 {% endblock %}

@@ -1,0 +1,5 @@
+class,passage,loaded,empty
+VLCC,Suez,no,no
+VLCC,Panama,no,no
+Suezmax,Suez,yes,yes
+Suezmax,Panama,no,no

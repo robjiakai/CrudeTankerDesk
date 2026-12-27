@@ -1,0 +1,6 @@
+port,role,lat,lon,dues_usd,ships_per_day
+Galveston,load,29.3,-94.7,1066000.0,1
+Bonny,load,4.2,7.1,223000.0,1
+Ras Tanura,load,26.7,50.2,118000.0,1
+Rotterdam,deliver,52.0,4.0,436000.0,1
+Ningbo,deliver,29.9,122.0,402000.0,1

@@ -12,10 +12,21 @@ hooks/
 .pgpass
 *.pem
 
-# Data, including anything from WRDS. Only the made-up sets are shared.
+# Data. The made-up sets are shared. From data/real only the files named here are, never a price.
 /data/*
 !/data/dummy/
 !/data/dummy_5y/
+!/data/real/
+/data/real/*
+!/data/real/README.md
+!/data/real/download_prices.py
+!/data/real/make_costs.py
+!/data/real/port_prices.csv
+!/data/real/ports.csv
+!/data/real/dues.csv
+!/data/real/routes.csv
+!/data/real/ship_classes.csv
+!/data/real/passages.csv
 
 # Mac, PyCharm and Python clutter
 .DS_Store
@@ -28,3 +39,6 @@ __pycache__/
 /results/*
 !/results/dummy/
 !/results/dummy_5y/
+
+# A dashboard built on real prices holds the prices
+/interactive/*real*

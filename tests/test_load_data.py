@@ -2,7 +2,7 @@
 import pandas as pd
 import pytest
 
-from desk.config import TEST_START
+from desk.config import DESKS, FLEET, REAL_FLEET, REAL_PORTS, TEST_START
 from desk.forecast import hold_flat
 from desk.load_data import build_data, load_tables, prices_before, training_tables
 from desk.optimizer import solve
@@ -72,6 +72,22 @@ def test_bad_tables_are_errors(tables, tmp_path, table, change, message):
         (change(good) if name == table else good).to_csv(tmp_path / f"{name}.csv", index=False)
     with pytest.raises(ValueError, match=message):
         load_tables(tmp_path)
+
+
+def test_each_folder_gets_its_own_desk(tables):
+    """Adding ports and ships for real prices must not reach the made-up sets."""
+    for folder in ["data/dummy", "data/dummy_5y"]:
+        made_up = load_tables(folder)
+        assert list(made_up["desk_ports"]["port"]) == [G, R, N]
+        assert made_up["fleet"].to_dict("records") == FLEET
+    assert DESKS["data/real"] == (REAL_PORTS, REAL_FLEET)
+
+
+def test_dues_can_differ_by_ship_class(tables):
+    dues = pd.DataFrame([(port, "VLCC", usd) for port, usd in [(G, 5), (R, 7), (N, 9)]], columns=["port", "class", "dues_usd"])
+    assert make({**tables, "dues": dues})["CL"]["Ship 1", G, R, "Atlantic"] == 16 * 33_000 + 5 + 7
+    with pytest.raises(ValueError, match="dues.csv has no row"):
+        make({**tables, "dues": dues[dues["port"] != R]})
 
 
 def test_start_day_needs_a_price_the_day_before(tables):

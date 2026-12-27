@@ -1,10 +1,12 @@
 """Build the dashboard page from saved results.
 
-Run it from the project folder, then open interactive/dashboard.html in a browser:
-    python interactive/build_dashboard.py                 # data/dummy_5y and results/dummy_5y
-    python interactive/build_dashboard.py dummy           # another set, by folder name
+Run it from the project folder, then open the page it names in a browser:
+    python interactive/build_dashboard.py                 # data/dummy_5y and results/dummy_5y -> dashboard.html
+    python interactive/build_dashboard.py dummy           # another made-up set, by folder name
+    python interactive/build_dashboard.py real            # the real prices -> dashboard_real.html, NEVER PUBLISH IT
 
-It only reads files. It never runs the optimizer or a forecast. The page it writes
+It never runs the optimizer or a forecast. On made-up prices it only reads files. On real
+prices, saved_runs.py also scores the saved trips under each hedge. The page it writes
 works on its own, with no server and no internet.
 
 HOW THE PAGE WORKS
@@ -18,7 +20,7 @@ from pathlib import Path
 import pandas as pd
 from bokeh.embed import file_html
 from bokeh.io import curdoc
-from bokeh.models import (BoxAnnotation, CDSView, ColumnDataSource, CustomJS, HoverTool, IndexFilter,
+from bokeh.models import (BoxAnnotation, CDSView, ColumnDataSource, CustomJS, DataRange1d, HoverTool, IndexFilter,
                           NumeralTickFormatter, RadioButtonGroup, Slider, Span, Toggle)
 from bokeh.plotting import figure
 from bokeh.resources import INLINE
@@ -34,9 +36,13 @@ STRATEGIES = {
     "greedy": ("Greedy rule", "#f47230"),
     "optimizer": ("Optimizer, flat", "#257de0"),
     "optimizer_ar1": ("Optimizer, AR(1)", "#8e44ad"),
+    "optimizer_kalman": ("Optimizer, Kalman", "#00927a"),
     "hindsight": ("Perfect hindsight", "#00b894"),
 }
-PORT_COLORS = ["#b98500", "#0a7f8c", "#c0392b"]   # in the order of ports.csv, reused after three
+HINDSIGHT_NEXT_TO_KALMAN = "#7b8a91"   # the two greens are too close to tell apart on one chart
+PORT_COLORS = {"Galveston": "#b98500", "Bonny": "#3f51d0", "Ras Tanura": "#e377c2",
+               "Rotterdam": "#0a7f8c", "Ningbo": "#c0392b"}
+PASSAGES = {"Suez": (32.5, 30.0)}      # canals to name on the map, if a route goes through them
 
 INK, QUIET, GRID, PAPER = "#17303b", "#5a6f78", "#e3e8e8", "#ffffff"
 SEA, LAND, COAST = "#dfeaee", "#f0e4c3", "#c8b98c"
@@ -44,67 +50,94 @@ SEA, LAND, COAST = "#dfeaee", "#f0e4c3", "#c8b98c"
 
 # ---------------- Read ----------------
 def read_tables(name):
-    """The files the dashboard needs, with dates as dates."""
+    """Return (tables, scores). scores is {name: words on its button}, one for each way to count
+    profit, and the profit table has a <name>_usd column for each."""
+    if name == "real":
+        from saved_runs import HEDGES, read_real   # only here, so the made-up page needs nothing from desk/
+        tables, scores = read_real(), HEDGES
+    else:
+        tables, scores = read_made_up(name), {"hedged": "Hedged", "unhedged": "Unhedged"}
+
+    unknown = set(tables["profit"]["strategy"]) - set(STRATEGIES)
+    if unknown:
+        raise ValueError(f"Add {unknown} to STRATEGIES at the top of build_dashboard.py")
+    unknown = set(tables["ports"]["port"]) - set(PORT_COLORS)
+    if unknown:
+        raise ValueError(f"Add {unknown} to PORT_COLORS at the top of build_dashboard.py")
+    return tables, scores
+
+
+def read_made_up(name):
+    """The files of one made-up set, with dates as dates."""
     data, results = ROOT / "data" / name, ROOT / "results" / name
     tables = {
         "ports": pd.read_csv(data / "ports.csv"),
+        "routes": pd.read_csv(data / "routes.csv"),
         "prices": pd.read_csv(data / "prices.csv", parse_dates=["date"]),
         "futures": pd.read_csv(data / "futures.csv", parse_dates=["date"]),
         "profit": pd.read_csv(results / "profit.csv", parse_dates=["date"]),
         "trades": pd.read_csv(results / "trades.csv", parse_dates=["date"]),
         "ships": pd.read_csv(results / "ships.csv", parse_dates=["date", "departed", "actual_arrival"]),
     }
-    unknown = set(tables["profit"]["strategy"]) - set(STRATEGIES)
-    if unknown:
-        raise ValueError(f"Add {unknown} to STRATEGIES at the top of build_dashboard.py")
+    tables["profit"] = tables["profit"].rename(columns={"hedged_profit_usd": "hedged_usd", "profit_usd": "unhedged_usd"})
     return tables
 
 
 # ---------------- Rows for the page ----------------
-def ship_rows(ships, load_ports):
-    """One row per strategy, day and ship: its outline on the map and its status in words."""
-    paths, names = load_paths(), sorted(ships["ship"].unique())
-    first = ships["date"].min()
+def ship_rows(ships, load_ports, paths, sizes):
+    """One row per strategy, day and ship: its outline on the map and its status in words.
+
+    sizes is {ship: how big to draw it}, where 1 is a VLCC.
+    """
+    names, first = sorted(ships["ship"].unique()), ships["date"].min()
+    pairs = [(start, end) for start, end, _ in paths]
+    choices = {pair for pair in pairs if pairs.count(pair) > 1}   # trips with more than one way to go
     rows = []
     for ship in ships.itertuples():
-        hull, label = place_ship(ship, names.index(ship.ship), len(names), paths, load_ports)
+        hull, label = place_ship(ship, names.index(ship.ship), len(names), paths, load_ports, sizes.get(ship.ship, 1))
         rows.append({
             "strategy": ship.strategy, "day": (ship.date - first).days, "ship": ship.ship,
             "xs": hull[:, 0].round(2).tolist(), "ys": hull[:, 1].round(2).tolist(),
             "label_x": round(label[0], 2), "label_y": round(label[1], 2), "number": ship.ship.split()[-1],
-            "fill": INK if ship.loaded else PAPER, "words": describe(ship),
+            "fill": INK if ship.loaded else PAPER, "words": describe(ship, choices),
         })
     return pd.DataFrame(rows)
 
 
-def describe(ship):
+def describe(ship, choices):
     if ship.status == "in port":
         return f"Holding its cargo at {ship.port}" if ship.loaded else f"Waiting empty at {ship.port}"
     load = "Loaded" if ship.loaded else "Empty"
     left = (ship.actual_arrival - ship.date).days
-    return (f"{load}, {ship.from_port} to {ship.port}. Free there on {ship.actual_arrival:%b} "
+    way = f" by {ship.route}" if (ship.from_port, ship.port) in choices else ""
+    return (f"{load}, {ship.from_port} to {ship.port}{way}. Free there on {ship.actual_arrival:%b} "
             f"{ship.actual_arrival.day}, in {left} day{'s' if left > 1 else ''}")
 
 
-def trade_rows(trades, first):
-    """The days when oil was bought or sold, with the price and the gap over the oil price."""
+def trade_rows(trades, futures, first):
+    """The days when oil was bought or sold, with the price and the gap over the oil price.
+
+    The oil price comes from the futures table, as in price_rows, so each mark sits on its port's line.
+    The trades have one too, but hindsight's is without the monthly jumps in the real futures.
+    """
     oil = trades[trades["barrels"] > 0]
+    oil_price = oil["date"].map(futures.set_index("date")["price_usd_per_bbl"])
     return pd.DataFrame({
         "strategy": oil["strategy"], "day": (oil["date"] - first).dt.days, "date": oil["date"],
         "ship": oil["ship"], "port": oil["port"], "bought": oil["action"] == "load and sail",
         "barrels": oil["barrels"], "price": oil["price_usd_per_bbl"],
-        "gap": oil["price_usd_per_bbl"] - oil["futures_usd_per_bbl"],
+        "gap": oil["price_usd_per_bbl"] - oil_price,
     }).reset_index(drop=True)
 
 
-def profit_rows(profit, trades):
-    """One row per day, with <strategy>_hedged and <strategy>_unhedged in $M, and cargoes sold so far."""
+def profit_rows(profit, trades, scores):
+    """One row per day, with <strategy>_<score> in $M for each score, and cargoes sold so far."""
     wide = {}
     for strategy, rows in profit.groupby("strategy"):
         rows = rows.set_index("date")
         sales = trades[(trades["strategy"] == strategy) & (trades["action"] == "sell")]
-        wide[f"{strategy}_hedged"] = rows["hedged_profit_usd"] / 1e6
-        wide[f"{strategy}_unhedged"] = rows["profit_usd"] / 1e6
+        for score in scores:
+            wide[f"{strategy}_{score}"] = rows[f"{score}_usd"] / 1e6
         wide[f"{strategy}_sold"] = sales.groupby("date").size().reindex(rows.index, fill_value=0).cumsum()
     return pd.DataFrame(wide).reset_index()
 
@@ -117,7 +150,7 @@ def price_rows(prices, futures, days):
 
 
 # ---------------- Figures ----------------
-def map_figure(ships, shown_ships, ports, port_colors):
+def map_figure(ships, shown_ships, ports, port_colors, routes, paths):
     fig = figure(name="map", sizing_mode="scale_width", x_range=(-112, 146), y_range=(-50, 74),
                  aspect_ratio=258 / 124, tools="pan,wheel_zoom,reset", toolbar_location="right", background_fill_color=SEA)
     fig.grid.visible = fig.axis.visible = False
@@ -127,9 +160,14 @@ def map_figure(ships, shown_ships, ports, port_colors):
             for feature in json.loads((MAP_DATA / "ne_110m_land.geojson").read_text())["features"]]
     fig.patches([[point[0] for point in coast] for coast in land], [[point[1] for point in coast] for coast in land],
                 fill_color=LAND, line_color=COAST, line_width=0.8)
-    paths = [points for points, _ in load_paths().values()]
-    fig.multi_line([path[:, 0].tolist() for path in paths], [path[:, 1].tolist() for path in paths],
+    lines = [points for points, _ in paths.values()]
+    fig.multi_line([line[:, 0].tolist() for line in lines], [line[:, 1].tolist() for line in lines],
                    line_color=QUIET, line_width=1, line_dash=[4, 4])
+    for passage, (lon, lat) in PASSAGES.items():
+        if passage in set(routes["via"]):
+            fig.scatter([lon], [lat], size=8, marker="diamond", color=INK)
+            fig.text([lon], [lat], [passage], x_offset=-8, y_offset=6, text_align="right", text_color=INK,
+                     text_font_size="12px", text_font_style="italic")
 
     fig.scatter(ports["lon"], ports["lat"], size=10, color=[port_colors[port] for port in ports["port"]],
                 line_color=PAPER, line_width=2)
@@ -169,13 +207,14 @@ def today_marker(fig):
     return future, line
 
 
-def profit_figure(source, strategies, days):
+def profit_figure(source, strategies, colors, score, days):
     fig = chart("profit", days, "$ million")
+    fig.y_range = DataRange1d(only_visible=True)   # so the scale fits the lines when hindsight is hidden
     fig.add_layout(Span(location=0, dimension="width", line_color=QUIET, line_width=1))
-    lines = {strategy: fig.line("date", f"{strategy}_hedged", source=source, line_width=2,
-                                line_color=STRATEGIES[strategy][1], line_join="round")
+    lines = {strategy: fig.line("date", f"{strategy}_{score}", source=source, line_width=2,
+                                line_color=colors[strategy], line_join="round")
              for strategy in strategies}
-    rows = [(STRATEGIES[strategy][0], f"@{strategy}_hedged{{$0.0}}M") for strategy in strategies]
+    rows = [(STRATEGIES[strategy][0], f"@{strategy}_{score}{{$0.0}}M") for strategy in strategies]
     hover = HoverTool(renderers=[lines[strategies[0]]], mode="vline", tooltips=[("", "@date{%b %d, %Y}"), *rows],
                       formatters={"@date": "datetime"})
     fig.add_tools(hover)
@@ -196,6 +235,7 @@ def price_figure(source, trades, shown_trades, port_colors, days):
         ("", "@date{%b %d, %Y}: @ship @words @barrels{0.0a} barrels at @port"),
         ("Price", "@price{$0.00}"), ("Gap over oil", "@gap{$0.00}")])
     fig.add_tools(price_hover)
+    fig.legend.click_policy = "hide"
     fig.legend.orientation = "horizontal"
     fig.legend.border_line_color = fig.legend.background_fill_color = None
     fig.legend.label_text_color = QUIET
@@ -207,21 +247,28 @@ def price_figure(source, trades, shown_trades, port_colors, days):
 
 # ---------------- The page ----------------
 def build(name):
-    tables = read_tables(name)
+    tables, scores = read_tables(name)
+    real = name == "real"
     strategies = [s for s in STRATEGIES if s in set(tables["profit"]["strategy"])]
-    days = pd.DatetimeIndex(tables["profit"]["date"].unique())
-    ports = tables["ports"]
-    port_colors = {port: PORT_COLORS[i % len(PORT_COLORS)] for i, port in enumerate(ports["port"])}
+    days = pd.DatetimeIndex(tables["profit"]["date"].unique(), name="date")
+    colors = {s: STRATEGIES[s][1] for s in strategies}
+    if "optimizer_kalman" in strategies:
+        colors["hindsight"] = HINDSIGHT_NEXT_TO_KALMAN
+    ports, routes = tables["ports"], tables["routes"]
+    port_colors = {port: PORT_COLORS[port] for port in ports["port"]}
+    paths = load_paths(routes)
+    fleet = tables["fleet"].set_index("ship") if "fleet" in tables else pd.DataFrame(columns=["class"])
+    sizes = fleet["class"].map({"VLCC": 1, "Suezmax": 0.75}).to_dict()
 
-    ships = ColumnDataSource(ship_rows(tables["ships"], set(ports.loc[ports["role"] == "load", "port"])))
-    trades = trade_rows(tables["trades"], days[0])
-    profit = ColumnDataSource(profit_rows(tables["profit"], tables["trades"]))
+    ships = ColumnDataSource(ship_rows(tables["ships"], set(ports.loc[ports["role"] == "load", "port"]), paths, sizes))
+    trades = trade_rows(tables["trades"], tables["futures"], days[0])
+    profit = ColumnDataSource(profit_rows(tables["profit"], tables["trades"], scores))
     prices = ColumnDataSource(price_rows(tables["prices"], tables["futures"], days))
 
     # Both map layers and the trade marks show only the rows that replay.js puts in these filters.
     ship_filter, trade_filter = IndexFilter([]), IndexFilter([])
-    map_fig = map_figure(ships, CDSView(filter=ship_filter), ports, port_colors)
-    profit_fig, profit_lines, profit_hover = profit_figure(profit, strategies, days)
+    map_fig = map_figure(ships, CDSView(filter=ship_filter), ports, port_colors, routes, paths)
+    profit_fig, profit_lines, profit_hover = profit_figure(profit, strategies, colors, list(scores)[0], days)
     price_fig, price_lines, trade_marks = price_figure(prices, trades, CDSView(filter=trade_filter), port_colors, days)
     markers = [today_marker(fig) for fig in (profit_fig, price_fig)]
 
@@ -229,32 +276,42 @@ def build(name):
     day = Slider(name="day", start=0, end=len(days) - 1, value=len(days) - 1, step=1, show_value=False,
                  sizing_mode="stretch_width")
     play = Toggle(name="play", label="Play", width=80)
-    score = RadioButtonGroup(name="score", labels=["Hedged", "Unhedged"], active=0)
+    score = RadioButtonGroup(name="score", labels=list(scores.values()), active=1 if real else 0)   # real: one for one
     view = RadioButtonGroup(name="view", labels=["Price", "Gap over oil"], active=0)
+    show_hindsight = Toggle(name="show_hindsight", label="Show hindsight", active=not real)
 
-    args = dict(strategies=strategies, ships=ships, trades=trade_marks.data_source, profit=profit,
+    args = dict(strategies=strategies, scores=list(scores), ships=ships, trades=trade_marks.data_source, profit=profit,
                 ship_filter=ship_filter, trade_filter=trade_filter, trade_marks=trade_marks,
                 profit_lines=list(profit_lines.values()), profit_hover=profit_hover,
                 price_lines=list(price_lines.values()), ports=list(port_colors),
                 futures_boxes=[box for box, _ in markers], today_lines=[line for _, line in markers],
-                strategy=strategy, day=day, play=play, score=score, view=view, play_ms=PLAY_MS)
+                strategy=strategy, day=day, play=play, score=score, view=view,
+                show_hindsight=show_hindsight, play_ms=PLAY_MS)
     replay = CustomJS(args=args, code=(HERE / "replay.js").read_text())
-    for widget, attribute in [(strategy, "active"), (day, "value"), (score, "active"), (view, "active"), (play, "active")]:
+    for widget, attribute in [(strategy, "active"), (day, "value"), (score, "active"), (view, "active"),
+                              (show_hindsight, "active"), (play, "active")]:
         widget.js_on_change(attribute, replay)
 
+    for line in price_lines.values():
+        line.js_on_change("visible", replay)   # a port hidden in the legend loses its trade marks too
+
     document = curdoc()
-    for root in [map_fig, profit_fig, price_fig, strategy, day, play, score, view]:
+    for root in [map_fig, profit_fig, price_fig, strategy, day, play, score, view, show_hindsight]:
         document.add_root(root)
     document.js_on_event("document_ready", replay)   # draw the first day
 
     template = (HERE / "page.html").read_text()
-    return file_html(document, resources=INLINE, title="Crude tanker desk", template=template, template_variables={
-        "kind": tables["profit"]["kind"].iloc[0], "first": days[0], "last": days[-1],
-        "scores": [(s, *STRATEGIES[s]) for s in strategies], "ships": sorted(tables["ships"]["ship"].unique()),
+    title = "Crude tanker desk" + (", real prices" if real else "")
+    return file_html(document, resources=INLINE, title=title, template=template, template_variables={
+        "real": real, "score_names": scores, "kind": tables["profit"]["kind"].iloc[0], "first": days[0], "last": days[-1],
+        "rows": [(s, STRATEGIES[s][0], colors[s]) for s in strategies],
+        "ships": [(ship, fleet["class"].get(ship, "")) for ship in sorted(tables["ships"]["ship"].unique())],
     })
 
 
 if __name__ == "__main__":
-    page = HERE / "dashboard.html"
-    page.write_text(build(sys.argv[1] if len(sys.argv) > 1 else "dummy_5y"), encoding="utf-8")
+    name = sys.argv[1] if len(sys.argv) > 1 else "dummy_5y"
+    # .gitignore keeps files here with "real" in the name out of the repo, because the page holds the prices
+    page = HERE / ("dashboard_real.html" if name == "real" else "dashboard.html")
+    page.write_text(build(name), encoding="utf-8")
     print(f"Saved {page.relative_to(ROOT)} ({page.stat().st_size / 1e6:.1f} MB). Open it in a browser.")

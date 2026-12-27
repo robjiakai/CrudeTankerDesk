@@ -1,6 +1,6 @@
 // Runs every time the day, the strategy or a switch changes. build_dashboard.py passes in
 // the names used here (ships, trades, day, strategy, ...). Nothing is calculated that is
-// not already in the results files: this only picks which rows to show.
+// not already in the page's tables: this only picks which rows to show.
 
 const chosen = strategies[strategy.active]
 const last_day = day.end
@@ -27,7 +27,9 @@ function rows_where(source, keep) {
   return rows
 }
 ship_filter.indices = rows_where(ships, (d, i) => d.strategy[i] === chosen && d.day[i] === today)
-trade_filter.indices = rows_where(trades, (d, i) => d.strategy[i] === chosen && d.day[i] <= today)
+const hidden = ports.filter((port, i) => !price_lines[i].visible)
+trade_filter.indices = rows_where(trades, (d, i) =>
+  d.strategy[i] === chosen && d.day[i] <= today && !hidden.includes(d.port[i]))
 ships.change.emit()
 trades.change.emit()
 
@@ -35,13 +37,14 @@ trades.change.emit()
 for (const box of futures_boxes) box.left = date
 for (const line of today_lines) line.location = date
 
-const score_name = score.active === 0 ? "hedged" : "unhedged"
+const score_name = scores[score.active]
 strategies.forEach((name, i) => {
   profit_lines[i].glyph.y = {field: `${name}_${score_name}`}
   profit_lines[i].glyph.line_width = name === chosen ? 3.5 : 1.5
+  profit_lines[i].visible = name !== "hindsight" || show_hindsight.active || name === chosen
 })
-profit_hover.tooltips = profit_hover.tooltips.map(([label, value]) =>
-  [label, value.replace(/_(un)?hedged/, `_${score_name}`)])
+profit_hover.tooltips = [profit_hover.tooltips[0], ...strategies.map((name, i) =>
+  [profit_hover.tooltips[i + 1][0], `@${name}_${score_name}{$0.0}M`])]   // the first line is the date
 
 const view_name = view.active === 0 ? "price" : "gap"
 ports.forEach((port, i) => { price_lines[i].glyph.y = {field: `${port}_${view_name}`} })
@@ -54,8 +57,7 @@ const money = (millions) => (millions < 0 ? "-$" : "$") + Math.abs(millions).toF
 write("date", new Date(date).toLocaleDateString("en-US",
   {month: "long", day: "numeric", year: "numeric", timeZone: "UTC"}))
 for (const name of strategies) {
-  write(`${name}-hedged`, money(profit.data[`${name}_hedged`][today]))
-  write(`${name}-unhedged`, money(profit.data[`${name}_unhedged`][today]))
+  for (const s of scores) write(`${name}-${s}`, money(profit.data[`${name}_${s}`][today]))
   write(`${name}-sold`, profit.data[`${name}_sold`][today])
   document.getElementById(`${name}-row`).classList.toggle("chosen", name === chosen)
 }

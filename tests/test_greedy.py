@@ -4,7 +4,7 @@ One day at a time, with prices chosen so the answer can be worked out by hand.
 """
 import pytest
 
-from desk.greedy import best_round_trip, greedy_moves
+from desk.greedy import best_next_load, best_round_trip, greedy_moves
 from desk.load_data import build_data, load_tables
 
 SHORT = 60
@@ -38,6 +38,17 @@ def test_it_sells_and_leaves_on_the_same_day():
     # Even at a loss, because this rule never holds a cargo.
     data = day({G: 70, R: 60, N: 60}, loaded={"Ship 1": R})
     assert greedy_moves(data) == [("sell", "Ship 1", R, None, None), ("sail empty", "Ship 1", R, G, "Atlantic")]
+
+
+def test_it_sails_home_to_the_port_with_the_best_next_trip():
+    """Two loading ports: a far one with cheap oil, a near one where nothing pays."""
+    trip = {"Q": {"A": 1}, "Sell": {("End", 0): 100}, "Buy": {("Near", 0): 99, ("Far", 0): 50},
+            "CE": {("A", "End", "Near", "x"): 1, ("A", "End", "Far", "x"): 10},
+            "CL": {("A", "Near", "End", "x"): 5, ("A", "Far", "End", "x"): 10},
+            "n": {("End", "Near", "x"): 1, ("Near", "End", "x"): 1, ("End", "Far", "x"): 5, ("Far", "End", "x"): 5},
+            "AE": [("A", "End", "Near", "x", 0), ("A", "End", "Far", "x", 0)],
+            "AL": [("A", "Near", "End", "x", 0), ("A", "Far", "End", "x", 0)]}
+    assert best_next_load("A", "End", trip) == ("Far", "x")
 
 
 @pytest.mark.parametrize("where", ["empty", "loaded"])

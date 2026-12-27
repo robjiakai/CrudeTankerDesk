@@ -1,7 +1,10 @@
 """Work out a sea path for every row of routes.csv and save them for the map.
 
 Run it again only when a port or a route is added, from the project folder:
-    python interactive/make_routes.py data/dummy_5y
+    python interactive/make_routes.py data/real
+
+It replaces the whole file, so use a folder with every route the pages need. data/real has
+the made-up routes too.
 
 The paths are for drawing only. The desk plans with the nautical miles and days in
 routes.csv, and this script prints both lengths so a big difference is easy to spot.
@@ -29,7 +32,7 @@ def sea_path(start, end, via):
 
 
 if __name__ == "__main__":
-    folder = ROOT / (sys.argv[1] if len(sys.argv) > 1 else "data/dummy_5y")
+    folder = ROOT / (sys.argv[1] if len(sys.argv) > 1 else "data/real")
     ports = pd.read_csv(folder / "ports.csv").set_index("port")
     routes = []
     for row in pd.read_csv(folder / "routes.csv").itertuples():

@@ -77,8 +77,8 @@ def end_value(x, h, data):
 
 def moves_today(x, y, u):
     """Sales and departures on day 0. Each earns TIE_BONUS in the objective, so when
-    acting today and acting later are worth the same, today wins. Two ships can make
-    at most 4 such moves, so plans that differ by more than $4 keep their order."""
+    acting today and acting later are worth the same, today wins. A ship can make at
+    most 2 such moves, so plans that differ by more than $2 per ship keep their order."""
     return (gp.quicksum(x[key] for key in x if key[-1] == 0)
             + gp.quicksum(y[key] for key in y if key[-1] == 0)
             + gp.quicksum(u[key] for key in u if key[-1] == 0))

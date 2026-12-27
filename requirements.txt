@@ -7,3 +7,4 @@ gurobipy==13.*
 jupyter
 bokeh
 searoute
+requests

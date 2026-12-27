@@ -45,14 +45,13 @@ from pathlib import Path
 
 import pandas as pd
 
-from desk.config import DATA, FLEET, LATE_CHARGE, TEST_START, WINDOW
+from desk.config import DATA, LATE_CHARGE, TEST_START, WINDOW
 from desk.forecast import fit_ar_1, forcast_ar_1, hold_flat
 from desk.greedy import greedy_moves
 from desk.load_data import ROOT, build_data, load_tables, prices_before, training_tables
 from desk.optimizer import solve
 
 STRATEGIES = ["greedy", "optimizer", "hindsight"]
-BARRELS = {ship["ship"]: ship["barrels"] for ship in FLEET}
 
 
 # ---------------- The loop ----------------
@@ -73,8 +72,10 @@ def run_backtest(tables, strategy="optimizer", forecast=hold_flat, start=None, e
     first = pd.Timestamp(start) if start else prices["date"].min() + pd.Timedelta(days=1)
     last = pd.Timestamp(end) if end else prices["date"].max()
 
+    fleet = tables["fleet"].to_dict("records")
+    barrels = {ship["ship"]: ship["barrels"] for ship in fleet}
     ships = {ship["ship"]: new_ship(ship["start_port"], first + pd.Timedelta(days=ship["start_day"]))
-             for ship in FLEET}
+             for ship in fleet}
     cash = closed_hedges = 0.0
     trades, ship_days, profit_days = [], [], []
     if strategy == "hindsight":
@@ -97,8 +98,8 @@ def run_backtest(tables, strategy="optimizer", forecast=hold_flat, start=None, e
                 closed_hedges += trade["hedge_usd"]
                 trades.append(trade)
 
-        cargo = sum(BARRELS[s] * real[today, ship["port"]] for s, ship in ships.items() if ship["loaded"])
-        open_hedges = sum(hedge_result(s, ship, futures[today]) for s, ship in ships.items() if ship["loaded"])
+        cargo = sum(barrels[s] * real[today, ship["port"]] for s, ship in ships.items() if ship["loaded"])
+        open_hedges = sum(hedge_result(barrels[s], ship, futures[today]) for s, ship in ships.items() if ship["loaded"])
         profit, hedge = cash + cargo, closed_hedges + open_hedges
         profit_days.append({"date": today, "cash_usd": cash, "cargo_value_usd": cargo, "profit_usd": profit,
                             "hedge_usd": hedge, "hedged_profit_usd": profit + hedge})
@@ -193,9 +194,9 @@ def planned_moves(sol, day):
     return moves
 
 
-def hedge_result(s, ship, futures_now):
+def hedge_result(barrels, ship, futures_now):
     """What the futures sold at loading have made so far: a gain when oil fell, a loss when it rose."""
-    return -BARRELS[s] * (futures_now - ship["futures_at_load"])
+    return -barrels * (futures_now - ship["futures_at_load"])
 
 
 def carry_out(move, ships, data, t, real, futures_now, today):
@@ -205,18 +206,18 @@ def carry_out(move, ships, data, t, real, futures_now, today):
     but the money uses the real one. t is today's place in data: 0, except in hindsight.
     """
     action, s, port, to, route = move
-    ship = ships[s]
+    ship, barrels = ships[s], data["Q"][s]
     price = planned_price = None
     oil = cost = hedge = 0.0
 
     if action == "sell":
         price, planned_price = real[today, port], data["Sell"][port, t]
-        oil = BARRELS[s] * price
-        hedge = hedge_result(s, ship, futures_now)   # buy the futures back
+        oil = barrels * price
+        hedge = hedge_result(barrels, ship, futures_now)   # buy the futures back
         ship.update(loaded=False, futures_at_load=None)
     elif action == "load and sail":
         price, planned_price = real[today, port], data["Buy"][port, t]
-        oil = -BARRELS[s] * price
+        oil = -barrels * price
         cost = data["CL"][s, port, to, route]
         ship.update(loaded=True, futures_at_load=futures_now)   # sell futures
     elif action == "sail empty":
@@ -230,7 +231,7 @@ def carry_out(move, ships, data, t, real, futures_now, today):
                     planned_arrival=arrival, actual_arrival=arrival)
 
     return {"date": today, "ship": s, "action": action, "port": port, "to_port": to, "route": route,
-            "barrels": BARRELS[s] if price is not None else 0,
+            "barrels": barrels if price is not None else 0,
             "price_usd_per_bbl": price, "planned_price_usd_per_bbl": planned_price,
             "oil_usd": oil, "cost_usd": cost, "cash_usd": oil - cost,
             "futures_usd_per_bbl": futures_now if price is not None else None, "hedge_usd": hedge}

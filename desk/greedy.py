@@ -6,7 +6,8 @@ PURPOSE
     trip, and never plans further ahead or thinks about the other ship.
 
 THE RULE
-    Loaded and in port    sell, then sail straight back empty.
+    Loaded and in port    sell, then sail straight on empty to the loading port whose next
+        round trip has the best profit per day, counting the empty trip there.
     Empty at a loading port    work out the profit per day of each round trip at the
         last known prices. Take the best one if it makes money, otherwise wait a day.
 
@@ -40,7 +41,7 @@ def greedy_moves(data):
         if s in empty_at:
             p = empty_at[s]
             if p in data["J"]:
-                i, r = cheapest_way_back(s, p, data)
+                i, r = best_next_load(s, p, data)
                 moves.append(("sail empty", s, p, i, r))
                 continue
             rate, j, r = best_round_trip(s, p, data)
@@ -63,6 +64,24 @@ def best_round_trip(s, i, data):
             days = data["n"][i, j, r] + data["n"][j, home, way_back]
             trips.append((profit / days, j, r))
     return max(trips)
+
+
+def best_next_load(s, j, data):
+    """Return (loading port, route) for leaving j empty: the empty trip there, then the best loaded trip on.
+
+    With one loading port and one way back there is nothing to choose.
+    """
+    options = []
+    for ship, start, i, back, t in data["AE"]:
+        if (ship, start, t) == (s, j, 0):
+            for ship2, start2, end, r, t2 in data["AL"]:
+                if (ship2, start2, t2) == (s, i, 0):
+                    profit = (data["Q"][s] * (data["Sell"][end, 0] - data["Buy"][i, 0])
+                              - data["CE"][s, j, i, back] - data["CL"][s, i, end, r])
+                    options.append((profit / (data["n"][j, i, back] + data["n"][i, end, r]), i, back))
+    if not options:
+        raise ValueError(f"{s} has no way back from {j} that fits in the window")
+    return max(options)[1:]
 
 
 def cheapest_way_back(s, j, data):

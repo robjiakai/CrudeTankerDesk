@@ -1,0 +1,17 @@
+from_port,to_port,route,via,nautical_miles,sea_days,port_days,toll_usd
+Galveston,Rotterdam,Atlantic,none,4997,17,14,0
+Rotterdam,Galveston,Atlantic,none,4997,17,0,0
+Galveston,Ningbo,Cape,none,15265,51,14,0
+Ningbo,Galveston,Cape,none,15265,53,0,0
+Galveston,Ningbo,Suez,Suez,13784,46,14,406000
+Ningbo,Galveston,Suez,Suez,13784,48,0,345000
+Bonny,Rotterdam,Atlantic,none,4474,15,6,0
+Rotterdam,Bonny,Atlantic,none,4474,16,0,0
+Bonny,Ningbo,Cape,none,10061,34,6,0
+Ningbo,Bonny,Cape,none,10061,35,0,0
+Ras Tanura,Rotterdam,Cape,none,11277,38,6,0
+Rotterdam,Ras Tanura,Cape,none,11277,39,0,0
+Ras Tanura,Rotterdam,Suez,Suez,6494,22,6,406000
+Rotterdam,Ras Tanura,Suez,Suez,6494,23,0,345000
+Ras Tanura,Ningbo,Direct,none,5897,20,6,0
+Ningbo,Ras Tanura,Direct,none,5897,21,0,0

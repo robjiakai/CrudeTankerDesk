@@ -1,0 +1,6 @@
+port,grade,series,fill_from,add_monthly,add_usd,kind,note
+Galveston,WTI,wti_cushing,,,1.00,estimated,"ASSUMED: add_usd is the cost of getting oil from Oklahoma to the coast, the one number to change. Was 4.50 on average in 2019 and 0.80 in mid 2020"
+Bonny,Bonny Light,bonny_light,brent_spot,,0,real,"Daily price from Nigeria's central bank. Typos and missing days use Brent spot plus the usual difference, marked as filled"
+Ras Tanura,Arab Light,brent_futures,,dubai_futures,0,estimated,"A STAND-IN: Dubai, not Arab Light. Daily Brent futures plus Dubai futures' difference from them at the start of the month"
+Rotterdam,Brent,brent_spot,,,0,real,"A stand-in: Brent as loaded in the North Sea, not delivered to Rotterdam"
+Ningbo,medium sour,sc_shanghai,,,0,real,"Shanghai futures, most traded month, turned into dollars. Oil in tanks in China, before tax"

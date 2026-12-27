@@ -19,13 +19,15 @@ from pathlib import Path
 
 import pandas as pd
 
-from desk.config import DATA, FLEET, LATE_CHARGE, PORTS, TEST_START, WINDOW
+from desk.config import DATA, DESKS, FLEET, LATE_CHARGE, PORTS, TEST_START, WINDOW
+from desk.real_prices import make_prices
 from desk.trips import allowed_trips
 
 ROOT = Path(__file__).resolve().parent.parent   # the project folder
 
 COLUMNS = {   # table: (columns that identify a row, other text columns, number columns)
     "ports": (["port"], ["role"], ["dues_usd", "ships_per_day"]),
+    "dues": (["port", "class"], [], ["dues_usd"]),   # optional, see load_tables
     "routes": (["from_port", "to_port", "route"], ["via"], ["sea_days", "port_days", "toll_usd"]),
     "ship_classes": (["class"], [], ["loaded_usd_per_day", "empty_usd_per_day", "idle_usd_per_day"]),
     "passages": (["class", "passage"], ["loaded", "empty"], []),
@@ -36,20 +38,32 @@ COLUMNS = {   # table: (columns that identify a row, other text columns, number 
 
 # ---------------- Read and check ----------------
 def load_tables(folder=DATA):
-    """Return {table name: DataFrame}, checked. A relative folder starts at the project folder."""
+    """Return {table name: DataFrame}, checked. A relative folder starts at the project folder.
+
+    A folder with a port_prices.csv, such as data/real, has its prices and futures
+    worked out from the published series, see desk/real_prices.py.
+    A folder with a dues.csv has dues for each ship class. Otherwise every class pays
+    the dues_usd in ports.csv.
+    Two more tables come from config.py: fleet, and desk_ports, the ports in use.
+    """
     tables = {}
-    for name in COLUMNS:
-        path = ROOT / folder / f"{name}.csv"
-        if not path.exists():
-            raise FileNotFoundError(f"Missing table: {path}")
-        tables[name] = pd.read_csv(path)
+    if (ROOT / folder / "port_prices.csv").exists():
+        tables["prices"], tables["futures"] = make_prices(read_table(folder, "series_prices"),
+                                                          read_table(folder, "port_prices"))
+    names = [name for name in COLUMNS if name != "dues" or (ROOT / folder / "dues.csv").exists()]
+    for name in names:
+        if name not in tables:
+            tables[name] = read_table(folder, name)
         check_table(name, tables[name])
 
     check_values("ports.csv: role", tables["ports"]["role"], ["load", "deliver"])
     for leg in ["loaded", "empty"]:
         check_values(f"passages.csv: {leg}", tables["passages"][leg], ["yes", "no"])
     known_ports = list(tables["ports"]["port"])
-    for name, column in [("routes", "from_port"), ("routes", "to_port"), ("prices", "port")]:
+    port_columns = [("routes", "from_port"), ("routes", "to_port"), ("prices", "port")]
+    if "dues" in tables:
+        port_columns.append(("dues", "port"))
+    for name, column in port_columns:
         check_values(f"{name}.csv: {column}", tables[name][column], known_ports)
 
     tables["prices"]["date"] = pd.to_datetime(tables["prices"]["date"], format="%Y-%m-%d")
@@ -58,7 +72,18 @@ def load_tables(folder=DATA):
     missing = set(tables["prices"]["date"]) - set(tables["futures"]["date"])
     if missing:
         raise ValueError(f"futures.csv has no price on {len(missing)} days, first {min(missing):%Y-%m-%d}")
+
+    ports, fleet = DESKS.get(str(folder), (PORTS, FLEET))
+    tables["fleet"], tables["desk_ports"] = pd.DataFrame(fleet), pd.DataFrame({"port": ports})
     return tables
+
+
+def read_table(folder, name):
+    path = ROOT / folder / f"{name}.csv"
+    if not path.exists():
+        hint = ". Run data/real/download_prices.py first" if name == "series_prices" else ""
+        raise FileNotFoundError(f"Missing table: {path}{hint}")
+    return pd.read_csv(path)
 
 
 def check_table(name, table):
@@ -119,13 +144,28 @@ def training_tables(folder=DATA):
 
 
 # ---------------- Build the data dict ----------------
-def build_data(tables, expected, ports=PORTS, fleet=FLEET, window=WINDOW, late_charge=LATE_CHARGE):
+def dues_by_class(tables, ports, classes):
+    """Return {(port, class): USD per call}."""
+    if "dues" not in tables:
+        same_for_all = tables["ports"].set_index("port")["dues_usd"]
+        return {(p, c): same_for_all[p] for p in ports for c in classes}
+    dues = tables["dues"].set_index(["port", "class"])["dues_usd"].to_dict()
+    missing = [(p, c) for p in ports for c in sorted(classes) if (p, c) not in dues]
+    if missing:
+        raise ValueError(f"dues.csv has no row for {missing[0]}")
+    return dues
+
+
+def build_data(tables, expected, ports=None, fleet=None, window=WINDOW, late_charge=LATE_CHARGE):
     """Return the dict that solve() takes, described at the top of optimizer.py.
 
     expected   {(port, t): expected price} for t = 0..window, from desk/forecast.py
+    ports, fleet   default to the desk that config.py gives this data folder
 
     Every ship starts empty at its start_port, free on its start_day.
     """
+    ports = ports or list(tables["desk_ports"]["port"])
+    fleet = fleet or tables["fleet"].to_dict("records")
     port_table = tables["ports"].set_index("port")
     fuel = tables["ship_classes"].set_index("class")
     check_values("config.py: PORTS", ports, port_table.index)
@@ -144,6 +184,7 @@ def build_data(tables, expected, ports=PORTS, fleet=FLEET, window=WINDOW, late_c
     I = [p for p in ports if port_table.role[p] == "load"]
     J = [p for p in ports if port_table.role[p] == "deliver"]
     classes = {ship["ship"]: ship["class"] for ship in fleet}
+    dues = dues_by_class(tables, ports, set(classes.values()))
     passages = {(row["class"], row["passage"], leg): row[leg] == "yes"
                 for row in tables["passages"].to_dict("records") for leg in ["loaded", "empty"]}
 
@@ -166,7 +207,7 @@ def build_data(tables, expected, ports=PORTS, fleet=FLEET, window=WINDOW, late_c
                 raise ValueError(f"passages.csv has no row for {ship_class} and {row['via']}")
             cost = row["sea_days"] * fuel.loc[ship_class, f"{leg}_usd_per_day"] + row["toll_usd"]
             if leg == "loaded":   # carries the dues of both ports for the round trip
-                CL[s, start, end, r] = float(cost + port_table.dues_usd[start] + port_table.dues_usd[end])
+                CL[s, start, end, r] = float(cost + dues[start, ship_class] + dues[end, ship_class])
             else:
                 CE[s, start, end, r] = float(cost)
 
