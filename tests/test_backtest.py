@@ -5,7 +5,7 @@ The daily loop on the dummy data, over all 729 days. All prices are simulated.
 import pandas as pd
 import pytest
 
-from desk.backtest import STRATEGIES, compare, hindsight_plan, run_backtest
+from desk.backtest import STRATEGIES, compare, hindsight_plan, run_ar_1, run_backtest
 from desk.config import FLEET, TEST_START
 from desk.load_data import load_tables
 from desk.optimizer import solve
@@ -190,3 +190,14 @@ def test_the_test_period_starts_fresh(strategy):
         load = results["trades"].query("action == 'load and sail'").iloc[0]
         known = tables["prices"].set_index(["date", "port"])["price_usd_per_bbl"]
         assert load["planned_price_usd_per_bbl"] == known[load["date"] - pd.Timedelta(days=1), G]
+
+
+def test_the_ar_1_run_is_saved_like_the_others():
+    """The dashboard reads it next to the other strategies, so the tables need the same columns and days."""
+    folder, settings = "data/dummy_5y", {"end": "2024-03-30", "window": SHORT}
+    ar_1 = run_ar_1(folder, **settings)
+    flat = run_backtest(load_tables(folder), start=TEST_START[folder], **settings)
+    for name in flat:
+        assert list(ar_1[name].columns) == list(flat[name].columns)
+        assert set(ar_1[name]["strategy"]) == {"optimizer_ar1"}
+    assert ar_1["profit"]["date"].tolist() == flat["profit"]["date"].tolist()

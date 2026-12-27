@@ -5,3 +5,5 @@ matplotlib
 pytest
 gurobipy==13.*
 jupyter
+bokeh
+searoute

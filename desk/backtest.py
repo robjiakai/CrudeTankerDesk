@@ -15,7 +15,8 @@ STRATEGIES, all carried out and scored by the same loop
 USAGE
     python -m desk.backtest                  # runs all three on DATA and writes results/<its name>/
     python -m desk.backtest data/dummy_5y    # the same for another folder
-                                             # a folder with a split date runs on its test days only
+                                             # a folder with a split date runs on its test days only,
+                                             # and adds the optimizer with the AR(1) forecast
 
     from desk.backtest import compare, run_backtest
     results = run_backtest(load_tables())    # the optimizer: {"trades": ..., "ships": ..., "profit": ...}
@@ -39,14 +40,15 @@ THE HEDGE, a second way to score the same trips
     barrel, with no trading or roll costs.
 """
 import sys
+from functools import partial
 from pathlib import Path
 
 import pandas as pd
 
 from desk.config import DATA, FLEET, LATE_CHARGE, TEST_START, WINDOW
-from desk.forecast import hold_flat
+from desk.forecast import fit_ar_1, forcast_ar_1, hold_flat
 from desk.greedy import greedy_moves
-from desk.load_data import ROOT, build_data, load_tables, prices_before
+from desk.load_data import ROOT, build_data, load_tables, prices_before, training_tables
 from desk.optimizer import solve
 
 STRATEGIES = ["greedy", "optimizer", "hindsight"]
@@ -112,7 +114,24 @@ def run_backtest(tables, strategy="optimizer", forecast=hold_flat, start=None, e
 
 def compare(tables, **settings):
     """Run every strategy on the same prices and stack the tables. The strategy column tells them apart."""
-    runs = [run_backtest(tables, strategy, **settings) for strategy in STRATEGIES]
+    return stack([run_backtest(tables, strategy, **settings) for strategy in STRATEGIES])
+
+
+def run_ar_1(folder, **settings):
+    """The optimizer with the AR(1) gap forecast, for a folder with a split date.
+
+    The forecast is fitted on the training days only, and the run covers the test
+    days. It is called optimizer_ar1 in the strategy column.
+    """
+    train = training_tables(folder)
+    models = fit_ar_1(train["prices"], train["futures"])
+    run = run_backtest(load_tables(folder), forecast=partial(forcast_ar_1, models=models),
+                       start=TEST_START[folder], **settings)
+    return {name: table.assign(strategy="optimizer_ar1") for name, table in run.items()}
+
+
+def stack(runs):
+    """Put several runs into one set of tables."""
     return {name: pd.concat([run[name] for run in runs], ignore_index=True) for name in runs[0]}
 
 
@@ -230,13 +249,15 @@ def save(results, folder=None):
 if __name__ == "__main__":
     data_folder = sys.argv[1].rstrip("/") if len(sys.argv) > 1 else DATA
     results = compare(load_tables(data_folder), start=TEST_START.get(data_folder))
+    if data_folder in TEST_START:
+        results = stack([results, run_ar_1(data_folder)])
     folder = save(results, f"results/{Path(data_folder).name}")
     end = results["profit"].groupby("strategy", sort=False).last()
     cargoes = results["trades"].query("action == 'load and sail'").groupby("strategy").size()
     days = results["profit"]["date"]
     print(f"{end['kind'].iloc[0]}, {days.min():%Y-%m-%d} to {days.max():%Y-%m-%d}, {WINDOW}-day window")
-    print(f"{'':12}{'hedged $M':>12}{'unhedged $M':>14}{'cargoes':>10}")
+    print(f"{'':14}{'hedged $M':>12}{'unhedged $M':>14}{'cargoes':>10}")
     for strategy, row in end.iterrows():
-        print(f"{strategy:12}{row['hedged_profit_usd'] / 1e6:12.1f}{row['profit_usd'] / 1e6:14.1f}{cargoes[strategy]:10}")
+        print(f"{strategy:14}{row['hedged_profit_usd'] / 1e6:12.1f}{row['profit_usd'] / 1e6:14.1f}{cargoes[strategy]:10}")
     print("Hedging is simplified: one futures price, no hedging costs. Hindsight maximises hedged profit only.")
     print(f"Saved to {folder}")

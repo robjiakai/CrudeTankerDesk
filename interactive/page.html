@@ -1,0 +1,89 @@
+{# Where things go on the page. Bokeh fills in each embed(...), and replay.js fills in the empty cells. #}
+{% from macros import embed %}
+{% block postamble %}
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: light; --ink: #17303b; --quiet: #5a6f78; --rule: #d3dcdd; }
+  body { margin: 0; background: #f4f6f4; color: var(--ink); font: 15px/1.45 "Avenir Next", "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 1440px; margin: 0 auto; padding: 18px 24px 28px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; margin-bottom: 14px; }
+  h1 { font-size: 26px; margin: 0; }
+  h2 { font-size: 16px; margin: 0; }
+  .simulated { background: #ffe08a; padding: 3px 10px; border-radius: 4px; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin-bottom: 14px; }
+  .replay { display: flex; align-items: center; gap: 18px; flex: 1 1 460px; }
+  .replay { flex-wrap: wrap; } .replay .slider { flex: 1 1 240px; }
+  #date { font-size: 18px; font-weight: 600; width: 180px; }
+  .strategy { max-width: 100%; overflow-x: auto; }
+  .top { display: grid; grid-template-columns: minmax(0, 1fr) 390px; gap: 16px; }
+  .charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+  .panel { background: #fff; border: 1px solid var(--rule); border-radius: 6px; padding: 14px 16px; min-width: 0; }
+  .map { padding: 0; overflow: hidden; align-self: start; }
+  .heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; margin: 8px 0 18px; }
+  th { font-weight: 500; color: var(--quiet); }
+  th, td { padding: 7px 4px; border-bottom: 1px solid var(--rule); text-align: right; font-variant-numeric: tabular-nums; }
+  th:first-child, td:first-child { text-align: left; }
+  tr.chosen td { font-weight: 700; background: #eef3f4; }
+  .key { display: inline-block; width: 14px; height: 4px; border-radius: 2px; margin-right: 7px; vertical-align: middle; }
+  dl { margin: 8px 0 0; } dt { font-weight: 600; } dd { margin: 0 0 8px; min-height: 2.9em; }
+  .note, footer { color: var(--quiet); font-size: 13px; }
+  .note { margin: 0; } footer { margin-top: 16px; }
+  @media (max-width: 1000px) { .top, .charts { grid-template-columns: minmax(0, 1fr); } }
+</style>
+{% endblock %}
+{% block contents %}
+<main>
+  <header>
+    <h1>Crude tanker desk</h1>
+    <span class="simulated"><strong>Not real trading:</strong> {{ kind }}. Costs and distances are rough assumptions.</span>
+  </header>
+
+  <div class="controls">
+    <div class="strategy">{{ embed(roots.strategy) }}</div>
+    <div class="replay">
+      {{ embed(roots.play) }}
+      <span id="date"></span>
+      <div class="slider">{{ embed(roots.day) }}</div>
+    </div>
+  </div>
+
+  <div class="top">
+    <section class="panel map">{{ embed(roots.map) }}</section>
+    <section class="panel">
+      <h2>Profit so far</h2>
+      <table>
+        <tr><th>Strategy</th><th>Hedged</th><th>Unhedged</th><th>Sold</th></tr>
+        {% for name, label, color in scores %}
+        <tr id="{{ name }}-row">
+          <td><span class="key" style="background: {{ color }}"></span>{{ label }}</td>
+          <td id="{{ name }}-hedged"></td><td id="{{ name }}-unhedged"></td><td id="{{ name }}-sold"></td>
+        </tr>
+        {% endfor %}
+      </table>
+      <h2>Ships today</h2>
+      <dl>{% for ship in ships %}<dt>{{ ship }}</dt><dd id="{{ ship }}"></dd>{% endfor %}</dl>
+      <p class="note">Dark hull: loaded. White hull: empty. Ships on the same route are drawn side by side.</p>
+    </section>
+  </div>
+
+  <div class="charts">
+    <section class="panel">
+      <div class="heading"><h2>Profit over time</h2>{{ embed(roots.score) }}</div>
+      {{ embed(roots.profit) }}
+    </section>
+    <section class="panel">
+      <div class="heading"><h2>Port prices and this strategy's trades</h2>{{ embed(roots.view) }}</div>
+      {{ embed(roots.prices) }}
+      <p class="note">▲ bought and loaded &nbsp; ▼ sold. The colour is the port.</p>
+    </section>
+  </div>
+
+  <footer>
+    A replay of saved results, {{ first.strftime("%b %Y") }} to {{ last.strftime("%b %Y") }}. "Sold" counts cargoes.
+    Profit includes oil still on board at that day's price. Both optimizers plan 120 days ahead: "flat" assumes prices stay put, "AR(1)" forecasts each port's gap over oil.
+    Perfect hindsight knows every price in advance, so no real desk could match it. Hedged profit assumes one futures price for every port
+    and no hedging costs. Map: Natural Earth. Sea paths: searoute-py, for drawing only.
+  </footer>
+</main>
+{% endblock %}
