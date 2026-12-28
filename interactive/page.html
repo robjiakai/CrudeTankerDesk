@@ -45,7 +45,7 @@
 {% block contents %}
 <main>
   <header>
-    <h1>Crude tanker desk</h1>
+    <h1>Crude tanker desk{% if test_years %}: the test years{% endif %}</h1>
     <span class="simulated"><strong>Not real trading:</strong> {{ kind }}. Costs {{ "are partly assumed" if real else "and distances are rough assumptions" }}.
       {%- if real %} <strong>Do not publish this page:</strong> it holds prices that may not be republished.{% endif %}</span>
   </header>
@@ -110,7 +110,9 @@
       <li><strong>Ras Tanura's price is estimated:</strong> Dubai crude stands in for Arab Light. Its gap over oil is set once a month, so the daily moves are Brent's.</li>
       <li><strong>Rotterdam uses Brent spot and Ningbo uses Shanghai futures</strong> in dollars. Bonny's missing days are filled in from Brent.</li>
       <li><strong>Hedged results are estimates.</strong> The free futures series jumps each month when the contract changes, so Brent spot's move is used on those days. Hedging costs an assumed $0.05 a barrel.</li>
-      <li><strong>Suez is open every day</strong>, to the Suezmaxes only. Fuel, tolls and some port charges are assumed, and the cost of owning the ships is left out.</li>
+      <li><strong>Suez is open every day</strong>, to the Suezmaxes only. Fuel, tolls and some port charges are assumed, and the cost of owning the ships is left out.
+        {%- if test_years %} <strong>Many tankers really avoided Suez from December 2023</strong>, so these years look easier for the Suezmaxes than they were.{% endif %}</li>
+      {% if test_years %}<li><strong>This is the out-of-sample test.</strong> The rules were fixed before the desk saw any of these days, and nothing was changed afterwards. Notebook 9 has the results from 8 start days. This page replays the first.</li>{% endif %}
     </ul>
   </section>
   {% endif %}

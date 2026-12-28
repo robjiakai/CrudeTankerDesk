@@ -3,7 +3,8 @@
 Run it from the project folder, then open the page it names in a browser:
     python interactive/build_dashboard.py                 # data/dummy_5y and results/dummy_5y -> dashboard.html
     python interactive/build_dashboard.py dummy           # another made-up set, by folder name
-    python interactive/build_dashboard.py real            # the real prices -> dashboard_real.html, NEVER PUBLISH IT
+    python interactive/build_dashboard.py real            # real prices, 2021 to 2023 -> dashboard_real.html, NEVER PUBLISH IT
+    python interactive/build_dashboard.py real_test       # real prices, 2024 and 2025 -> dashboard_real_test.html, NEVER PUBLISH IT
 
 It never runs the optimizer or a forecast. On made-up prices it only reads files. On real
 prices, saved_runs.py also scores the saved trips under each hedge. The page it writes
@@ -52,9 +53,9 @@ SEA, LAND, COAST = "#dfeaee", "#f0e4c3", "#c8b98c"
 def read_tables(name):
     """Return (tables, scores). scores is {name: words on its button}, one for each way to count
     profit, and the profit table has a <name>_usd column for each."""
-    if name == "real":
+    if name.startswith("real"):
         from saved_runs import HEDGES, read_real   # only here, so the made-up page needs nothing from desk/
-        tables, scores = read_real(), HEDGES
+        tables, scores = read_real(name), HEDGES
     else:
         tables, scores = read_made_up(name), {"hedged": "Hedged", "unhedged": "Unhedged"}
 
@@ -248,7 +249,7 @@ def price_figure(source, trades, shown_trades, port_colors, days):
 # ---------------- The page ----------------
 def build(name):
     tables, scores = read_tables(name)
-    real = name == "real"
+    real = name.startswith("real")   # real or real_test
     strategies = [s for s in STRATEGIES if s in set(tables["profit"]["strategy"])]
     days = pd.DatetimeIndex(tables["profit"]["date"].unique(), name="date")
     colors = {s: STRATEGIES[s][1] for s in strategies}
@@ -301,9 +302,9 @@ def build(name):
     document.js_on_event("document_ready", replay)   # draw the first day
 
     template = (HERE / "page.html").read_text()
-    title = "Crude tanker desk" + (", real prices" if real else "")
+    title = "Crude tanker desk" + {"real": ", real prices", "real_test": ", real prices, test years"}.get(name, "")
     return file_html(document, resources=INLINE, title=title, template=template, template_variables={
-        "real": real, "score_names": scores, "kind": tables["profit"]["kind"].iloc[0], "first": days[0], "last": days[-1],
+        "real": real, "test_years": name == "real_test", "score_names": scores, "kind": tables["profit"]["kind"].iloc[0], "first": days[0], "last": days[-1],
         "rows": [(s, STRATEGIES[s][0], colors[s]) for s in strategies],
         "ships": [(ship, fleet["class"].get(ship, "")) for ship in sorted(tables["ships"]["ship"].unique())],
     })
@@ -312,6 +313,6 @@ def build(name):
 if __name__ == "__main__":
     name = sys.argv[1] if len(sys.argv) > 1 else "dummy_5y"
     # .gitignore keeps files here with "real" in the name out of the repo, because the page holds the prices
-    page = HERE / ("dashboard_real.html" if name == "real" else "dashboard.html")
+    page = HERE / (f"dashboard_{name}.html" if name.startswith("real") else "dashboard.html")
     page.write_text(build(name), encoding="utf-8")
     print(f"Saved {page.relative_to(ROOT)} ({page.stat().st_size / 1e6:.1f} MB). Open it in a browser.")
